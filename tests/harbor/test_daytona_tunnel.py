@@ -1,6 +1,8 @@
 """backend daytona with message_board.transport tunnel: the board and model stay on this machine,
 the sandbox gets no network."""
 
+from types import SimpleNamespace
+
 import pytest
 from harbor.environments.daytona import DaytonaEnvironment
 from harbor.models.task.config import NetworkMode, NetworkPolicy
@@ -55,3 +57,18 @@ def test_a_real_host_stays_in_the_allowlist():
                            allowed_hosts=["127.0.0.1", "example.com"])
     assert DaytonaEnvironment._network_kwargs(env, policy) == {
         "network_block_all": False, "domain_allow_list": "example.com"}
+
+
+@pytest.mark.parametrize("blocked,hosts,calls", [
+    (True, ["127.0.0.1"], 0), (False, ["127.0.0.1"], 1), (True, ["example.com"], 1)])
+async def test_only_a_fully_blocked_sandbox_that_stays_so_skips_the_update(blocked, hosts, calls):
+    sent = []
+
+    async def update(**kwargs):
+        sent.append(kwargs)
+
+    env = object.__new__(Daytona)
+    env._sandbox = SimpleNamespace(network_block_all=blocked, update_network_settings=update)
+    await env._apply_network_policy(
+        NetworkPolicy(network_mode=NetworkMode.ALLOWLIST, allowed_hosts=hosts))
+    assert len(sent) == calls

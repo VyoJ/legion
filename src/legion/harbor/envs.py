@@ -518,6 +518,15 @@ class Daytona(_RetryTransfer, daytona.DaytonaEnvironment):
         return daytona.DaytonaEnvironment._allowlist_targets(
             policy.model_copy(update={"allowed_hosts": hosts}))
 
+    async def _apply_network_policy(self, network_policy):
+        """Daytona refuses any change of a sandbox's network on its lower account tiers, even one
+        that changes nothing. A phase that also wants everything blocked needs no call."""
+        blocked = {"network_block_all": True}
+        if (self._sandbox is not None and self._sandbox.network_block_all
+                and self._network_kwargs(network_policy) == blocked):
+            return
+        await super()._apply_network_policy(network_policy)
+
     async def preview(self, port: int) -> tuple[str, str]:
         """(URL, token) by which this machine reaches `port` in the sandbox."""
         if self._sandbox is None:
