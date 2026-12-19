@@ -59,6 +59,7 @@ from .config import (
     HARNESSES,
     SANDBOX_MAX_S,
     SANDBOXES,
+    TUNNELED,
     AgentSettings,
     Config,
     EnvironmentSettings,
@@ -377,6 +378,10 @@ class Spec(Config):
             raise ValueError("resources.spawn needs a mount: use backend docker or podman "
                              f"(role {next(iter(sandboxed))} runs on a sandbox)")
         gateway = "gateway" in self.resources
+        if (self.resources.get("message_board") or {}).get("transport") == "tunnel" and (
+                kinds_ := set(backends.values())) - set(TUNNELED):
+            raise ValueError("resources.message_board transport tunnel needs every role on one of "
+                             f"{', '.join(TUNNELED)}, not {', '.join(sorted(kinds_))}")
         if gateway and sandboxed and (len(sandboxed) != len(backends)
                                       or self.compute.kind != "hf-jobs"):
             # docker and podman reach it on their host; a sandbox only on an HF Job's public port
@@ -403,7 +408,7 @@ class Spec(Config):
         mixed = len(kinds) > 1  # every role reaches the board and the world over the network
         board = self.resources.get("message_board")
         if board is not None and not board.get("space_id") and not board.get("url") and (
-                mixed or (sandboxed and board.get("transport") != "gateway")):
+                mixed or (sandboxed and board.get("transport") not in ("gateway", "tunnel"))):
             why = (f"role {next(iter(sandboxed))} runs on a sandbox" if sandboxed
                    else "the roles use different backends")
             raise ValueError(f"{why}: agents reach the board over the network, so it can't be a "
@@ -552,7 +557,7 @@ def compile_spec(spec: Spec, task: dict, bundle=None, folders: str | None = None
                 own[name] = spec.inference.model_copy(update={"api_format": api})
     board = spec.resources.get("message_board") or {}
     # agents without the worker's proxy socket or gateway
-    direct = board.get("transport") != "gateway" and (
+    direct = board.get("transport") not in ("gateway", "tunnel") and (
         any(spec.backend_of(r) in SANDBOXES for r in roles.values())
         or board.get("transport") == "http")
     if direct and board.get("space_id") and board.get("private") is not False:
@@ -579,7 +584,8 @@ def compile_spec(spec: Spec, task: dict, bundle=None, folders: str | None = None
     # the task's verifier reads exactly these from the worker (legion.harbor.verifier): never
     # legion's own tokens, nor the workers' Hub or sandbox token where it is theirs
     worker_tokens = (["HF_TOKEN"] if remote else []) + (
-        ["E2B_API_KEY"] if any(spec.backend_of(r) == "e2b" for r in roles.values()) else [])
+        ["E2B_API_KEY"] if any(spec.backend_of(r) == "e2b" for r in roles.values()) else []) + (
+        ["DAYTONA_API_KEY"] if any(spec.backend_of(r) == "daytona" for r in roles.values()) else [])
     for name in spec.task.secrets:
         if name.startswith(OWN_PREFIX):
             raise ValueError(f"task.secrets: {name} is legion's own (its controller and world "
@@ -597,7 +603,8 @@ def compile_spec(spec: Spec, task: dict, bundle=None, folders: str | None = None
     def secrets(backend):
         """A role's workers' secrets: the resources', and its backend's (and compute's)."""
         own = (["HF_TOKEN"] if backend == "hf-sandbox" or spec.compute.kind == "hf-jobs" else []
-               ) + (["E2B_API_KEY"] if backend == "e2b" else [])
+               ) + (["E2B_API_KEY"] if backend == "e2b" else []
+               ) + (["DAYTONA_API_KEY"] if backend == "daytona" else [])
         return list(dict.fromkeys(shared + own))  # a Space board's HF_TOKEN may be the sandboxes'
     def lifetime(inference: Inference | None) -> Inference | None:
         """An `hf_jobs` block's `timeout` filled in: the job outlives the run by a margin."""

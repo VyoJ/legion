@@ -596,6 +596,7 @@ class HarborAdapter:
                 launch.attach_pi_setup(trial, inference, config.limits.command_timeout_seconds)
             if self.bundle is not None:
                 launch.attach_tool_setup(trial, self.bundle)
+            self._trial_created(trial)
             channel = Channel(emit=self._emit, prompts=self._prompts, home=self.home,
                               model=self.spec.harness_model, trial_seconds=trial_seconds,
                               max_turns=config.limits.agent_max_turns, restore=restore,
@@ -635,6 +636,9 @@ class HarborAdapter:
             why = channel.restore_error or _why(trial, run)
             raise (ResumeError if channel.restore_error else RuntimeError)(
                 f"Trial {tc.trial_name} did not start: {why}")
+
+    def _trial_created(self, trial: Any) -> None:
+        """For a subclass (registry.HARBOR_ADAPTER_ENV): the Trial exists, nothing has run."""
 
     async def _watch_success(self, trial, check) -> None:
         # Harbor merges compose stderr into stdout; Podman prints a provider banner there.

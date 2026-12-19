@@ -123,6 +123,10 @@ def environment_config(config):
             kwargs={"sandbox_timeout_secs": math.ceil(config.limits.run_timeout_seconds) + 60},
             delete=True,
         )
+    if backend == "daytona":
+        # The idle stop is only a net for a sandbox this process lost; stopped, it is deleted.
+        return EnvironmentConfig(type=backend, import_path=ENVIRONMENTS[backend], delete=True,
+                                 kwargs={"auto_stop_interval_mins": 60})
     # Podman Compose force-removes shared images with `down --rmi local`.
     # delete=False still removes trial containers; job cleanup owns images.
     return EnvironmentConfig(type=backend, delete=backend != "podman",

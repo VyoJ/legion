@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 
 from harbor.constants import MAIN_SERVICE_NAME
-from harbor.environments import e2b, hf_sandbox
+from harbor.environments import daytona, e2b, hf_sandbox
 from harbor.environments.capabilities import EnvironmentCapabilities
 from harbor.environments.docker.docker import DockerEnvironment
 from harbor.environments.podman import PodmanEnvironment
@@ -28,6 +28,7 @@ from harbor.environments.tar_transfer import pack_dir_to_bytes
 from harbor.models.task.config import NetworkMode
 from harbor.utils.env import is_sensitive_env_key
 
+from legion.models import loopback_url
 from legion.redact import Scrubber
 from legion.secrets_file import secret_env
 from legion.worker.adapters.base import InfraError
@@ -499,7 +500,34 @@ class E2B(_RetryTransfer, e2b.E2BEnvironment):
         await super().start(force_build=False)
 
 
+class Daytona(_RetryTransfer, daytona.DaytonaEnvironment):
+    """Harbor 0.25.0's Daytona for agents whose model server and board are on this machine, behind
+    a tunnel this machine opens (message_board.transport: tunnel). Loopback hosts therefore never
+    enter the sandbox's allowlist, and one left empty blocks the whole network. With
+    DAYTONA_SNAPSHOT set, sandboxes start from that prebuilt snapshot of the task's image (its
+    CPU and memory are the snapshot's)."""
+
+    def __init__(self, *args, **kwargs):
+        if snapshot := os.environ.get("DAYTONA_SNAPSHOT"):
+            kwargs.setdefault("snapshot_template_name", snapshot)
+        super().__init__(*args, **kwargs)
+
+    @staticmethod
+    def _allowlist_targets(policy):
+        hosts = [h for h in policy.allowed_hosts if not loopback_url(f"http://{h}")]
+        return daytona.DaytonaEnvironment._allowlist_targets(
+            policy.model_copy(update={"allowed_hosts": hosts}))
+
+    async def preview(self, port: int) -> tuple[str, str]:
+        """(URL, token) by which this machine reaches `port` in the sandbox."""
+        if self._sandbox is None:
+            raise RuntimeError("Daytona sandbox is not running")
+        link = await self._sandbox.get_preview_link(port)
+        return link.url, link.token
+
+
 ENGINES = {"docker": Docker, "podman": Podman}  # backend -> the class, on a local engine
 ENVIRONMENTS = {"docker": "legion.harbor.envs:Docker", "podman": "legion.harbor.envs:Podman",
                 "hf-sandbox": "legion.harbor.envs:HFSandbox",
-                "e2b": "legion.harbor.envs:E2B"}  # backend -> import_path
+                "e2b": "legion.harbor.envs:E2B",
+                "daytona": "legion.harbor.envs:Daytona"}  # backend -> import_path

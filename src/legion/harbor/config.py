@@ -183,7 +183,10 @@ class AgentSettings(Settings):
 
 
 # Backends whose Trials run in a remote VM: no mounts, no local network, no private URLs.
-SANDBOXES = ("hf-sandbox", "e2b")
+SANDBOXES = ("hf-sandbox", "e2b", "daytona")
+# Backends whose agents reach a service on this machine only through a tunnel that this machine
+# opens to the sandbox (message_board.transport: tunnel): the sandbox itself has no network.
+TUNNELED = ("daytona",)
 # The name a docker or podman container reaches the machine it runs on by (a server there must
 # listen on the host's address, not only on 127.0.0.1). Podman puts its name in every
 # container's /etc/hosts; legion's docker environment maps docker's to the host's gateway.
@@ -195,7 +198,7 @@ SANDBOX_MAX_S = 86400  # E2B's cap on a sandbox's lifetime (24 h)
 
 
 class EnvironmentSettings(Settings):
-    backend: Literal["docker", "podman", "hf-sandbox", "e2b"] = "podman"
+    backend: Literal["docker", "podman", "hf-sandbox", "e2b", "daytona"] = "podman"
     # Hugging Face Jobs hardware for hf-sandbox, e.g. cpu-basic or cpu-upgrade.
     flavor: str | None = Field(default=None, min_length=1)
 
@@ -263,7 +266,7 @@ class Config(Settings):
             and board is not None
             and not board.get("space_id")
             and not board.get("url")  # legion: a board that is up (message_board.py)
-            and board.get("transport") != "gateway"  # legion: relayed by the worker's gateway
+            and board.get("transport") not in ("gateway", "tunnel")  # legion: relayed by the worker
         ):
             # Agents reach a local board through a mounted Unix socket, and a
             # sandbox can't mount it. A run without a board is fine.

@@ -94,6 +94,7 @@ RESTART_SECONDS = 100
 RESTART_CODES = ("shutting_down", "starting")
 # legion: the constants below
 SOCKET = "/run/legion-board.sock"
+TUNNEL_URL = "http://127.0.0.1:8377"
 POLL_WAIT = 25  # s, one activity long-poll
 # What the rule proxy opens, after the board's own path: the routes of the message_board.* and
 # message_board_extra.* tools. Never invites, tokens or admin routes (an invite an agent made
@@ -127,7 +128,9 @@ class Options(BaseModel):
     rules: CommsRules | None = None
     wake: list[Literal["mention", "thread", "channel"]] = ["mention", "thread"]
     kickoff: str | None = None
-    transport: Literal["unix", "http", "gateway"] = "unix"
+    # tunnel: the agent's rule-proxy socket on this machine, carried into its sandbox by whoever
+    # opens the tunnel, to TUNNEL_URL there
+    transport: Literal["unix", "http", "gateway", "tunnel"] = "unix"
 
     @field_validator("channels")
     @classmethod
@@ -327,7 +330,7 @@ class Resource:
                 "url": self.url,
                 "mode": "space" if self.space else "external" if self.options.url else "local",
                 # legion: a rule proxy's socket for any board
-                "transport": "gateway" if self.options.transport == "gateway"
+                "transport": self.options.transport if self.options.transport in ("gateway", "tunnel")
                 else "unix" if self.socket_path or self._ruled() else "http",
                 "channels": self.options.channels,
                 "client_version": dist.version,
@@ -673,6 +676,11 @@ class Resource:
                     "metadata": {"identity": credential["identity"]}}
         env = {"MSGBOARD_URL": self.url, "MSGBOARD_TOKEN": credential["token"]}
         mounts = []  # legion: never a Hub token (a private Space's gate): start() refused those
+        if self.options.transport == "tunnel":  # legion: always the proxy, never the board itself
+            self._proxy(name)
+            return {"env": {"MSGBOARD_URL": TUNNEL_URL, "MSGBOARD_TOKEN": "via-proxy"},
+                    "mounts": [], "allowed_hosts": [],
+                    "metadata": {"identity": credential["identity"]}}
         hosts = [urlsplit(self.url).hostname]
         source = self._proxy(name) if self._ruled() else self.socket_path  # legion: or a proxy
         if self._ruled():  # legion: the agent's token, the board's path and gate stay with its proxy

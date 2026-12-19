@@ -19,7 +19,8 @@ def for_backend(options, backend):
     if backend not in SANDBOXES or "message_board" not in options:
         return options
     board = options["message_board"] or {}
-    transport = "gateway" if board.get("transport") == "gateway" else "http"
+    transport = board.get("transport")
+    transport = transport if transport in ("gateway", "tunnel") else "http"
     return {**options, "message_board": {**board, "transport": transport}}
 
 

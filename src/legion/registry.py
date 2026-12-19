@@ -5,6 +5,7 @@ only when used, so the controller never imports worker-only dependencies."""
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Any
@@ -17,11 +18,16 @@ class HarnessEntry:
     # inference endpoints is the block's `api_format`.
 
 
+# "module:function" used instead of make_adapter (an experiment's own HarborAdapter). Not a
+# LEGION_ name: local workers do not inherit those.
+HARBOR_ADAPTER_ENV = "HARBOR_ADAPTER"
+
 HARNESSES: dict[str, HarnessEntry] = {
     # one Harbor Trial per agent on the upstream Harbor task path (legion.harbor). Harbor installs Pi
     # (legion.harbor.config.PI_VERSION) in the task's container and the Trial delivers the
     # instructions
-    "harbor": HarnessEntry("legion.worker.adapters.harbor:make_adapter"),
+    "harbor": HarnessEntry(os.environ.get(HARBOR_ADAPTER_ENV)
+                           or "legion.worker.adapters.harbor:make_adapter"),
 }
 
 # `compute.kind` / LEGION_COMPUTE -> "module:function"; function(env, deployment, data_dir) ->
